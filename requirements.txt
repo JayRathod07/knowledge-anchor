@@ -1,0 +1,42 @@
+# ─────────────────────────────────────────────
+#  KnowledgeAnchor - Phase 1 Requirements
+# ─────────────────────────────────────────────
+
+# Web Framework & Server
+fastapi==0.111.0
+uvicorn[standard]==0.30.1
+python-multipart==0.0.9
+
+# Data Validation & Settings
+pydantic==2.7.4
+pydantic-settings==2.3.3
+
+# LLM & Embeddings
+openai==1.35.3
+
+# Vector Database
+chromadb==0.5.3
+
+# Document Parsing
+pypdf==4.2.0
+python-docx==1.1.2
+
+# Text Splitting (used only for RecursiveCharacterTextSplitter utility)
+langchain-text-splitters==0.2.2
+
+# Environment Management
+python-dotenv==1.0.1
+
+# Utilities
+httpx==0.27.0
+tenacity==8.4.1
+
+# Frontend
+streamlit==1.36.0
+
+# Testing
+pytest==8.2.2
+pytest-asyncio==0.23.7
+
+# Type Checking
+mypy==1.10.1
