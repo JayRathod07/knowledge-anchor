@@ -23,9 +23,12 @@ class QueryRequest(BaseModel):
     Request body for POST /query.
 
     Fields:
-        question        : The natural-language question to answer.
-        top_k           : Number of context chunks to retrieve (1-20).
-        conversation_id : Optional ID to maintain multi-turn chat history.
+        question          : The natural-language question to answer.
+        top_k             : Number of context chunks to retrieve (1-20).
+        conversation_id   : Optional session ID for multi-turn chat history.
+        use_hybrid        : Override global hybrid search setting per-request.
+        use_reranking     : Override global re-ranking setting per-request.
+        rewrite_query     : Override global query rewriting setting per-request.
     """
     question: str = Field(
         ...,
@@ -42,7 +45,19 @@ class QueryRequest(BaseModel):
     )
     conversation_id: Optional[str] = Field(
         default=None,
-        description="Conversation ID for multi-turn chat sessions.",
+        description="Session ID for multi-turn chat. Create one via POST /conversations.",
+    )
+    use_hybrid: Optional[bool] = Field(
+        default=None,
+        description="Override hybrid search setting for this request (None = use global config).",
+    )
+    use_reranking: Optional[bool] = Field(
+        default=None,
+        description="Override re-ranking setting for this request (None = use global config).",
+    )
+    rewrite_query: Optional[bool] = Field(
+        default=None,
+        description="Override query rewriting for this request (None = use global config).",
     )
 
 
@@ -63,17 +78,25 @@ class QueryResponse(BaseModel):
     Response body for POST /query.
 
     Fields:
-        answer      : LLM-generated answer grounded in retrieved context.
-        sources     : The document chunks used to form the answer.
-        tokens_used : Total OpenAI tokens consumed.
-        latency_ms  : End-to-end query latency in milliseconds.
-        model       : LLM model name used for generation.
+        answer           : LLM-generated answer grounded in retrieved context.
+        sources          : The document chunks used to form the answer.
+        tokens_used      : Total OpenAI tokens consumed.
+        latency_ms       : End-to-end query latency in milliseconds.
+        model            : LLM model name used for generation.
+        rewritten_query  : The query after LLM rewriting (same as original if not rewritten).
+        conversation_id  : Session ID if this query was part of a conversation.
+        used_hybrid      : Whether hybrid BM25+vector search was used.
+        used_reranking   : Whether cross-encoder re-ranking was applied.
     """
     answer: str
     sources: list[SourceChunkResponse]
     tokens_used: int
     latency_ms: int
     model: str
+    rewritten_query: str = Field(default="", description="LLM-rewritten query (blank if not rewritten).")
+    conversation_id: Optional[str] = Field(default=None, description="Session ID if part of a conversation.")
+    used_hybrid: bool = Field(default=False, description="Whether hybrid BM25+vector search was used.")
+    used_reranking: bool = Field(default=False, description="Whether cross-encoder re-ranking was applied.")
 
 
 class UploadResponse(BaseModel):
@@ -121,3 +144,26 @@ class ErrorResponse(BaseModel):
     error: str
     detail: str
     status_code: int
+
+
+# ── Conversation Schemas (Phase 3 — M15) ──────────────────────────────────────
+
+class ConversationTurnResponse(BaseModel):
+    """A single turn (user message or assistant message) in a conversation."""
+    role: str = Field(description="'user' or 'assistant'")
+    content: str
+
+
+class ConversationResponse(BaseModel):
+    """Response body for GET /conversations/{id}."""
+    session_id: str
+    turn_count: int = Field(description="Number of complete Q&A exchanges.")
+    history: list[ConversationTurnResponse]
+    created_at: str
+    last_active: str
+
+
+class CreateConversationResponse(BaseModel):
+    """Response body for POST /conversations."""
+    session_id: str
+    message: str

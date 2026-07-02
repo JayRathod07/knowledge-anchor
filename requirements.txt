@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────
-#  KnowledgeAnchor - Phase 1 & 2 Requirements
+#  KnowledgeAnchor — Phase 1, 2 & 3 Requirements
 # ─────────────────────────────────────────────
 
 # Web Framework & Server
@@ -30,6 +30,12 @@ python-dotenv==1.0.1
 # Utilities
 httpx==0.27.0
 tenacity==8.4.1
+
+# Advanced Retrieval (Phase 3)
+# BM25 keyword search — required for hybrid retrieval
+rank-bm25==0.2.2
+# Cross-encoder re-ranking — optional (install separately if needed)
+# sentence-transformers==3.0.1
 
 # Frontend
 streamlit==1.36.0

@@ -1,24 +1,26 @@
 """
 app/api/routes.py
 ──────────────────
-All REST API route handlers for KnowledgeAnchor Phase 2.
+All REST API route handlers for KnowledgeAnchor (Phase 2 + 3).
 
 Endpoints:
-  POST   /upload                  — Upload and index a document
-  POST   /query                   — Ask a question about indexed documents
-  GET    /documents               — List all indexed source documents
-  DELETE /documents/{source}      — Remove a document and all its vectors
-  GET    /health                  — Service health check
+  POST   /upload                    — Upload and index a document
+  POST   /query                     — Ask a question (now with hybrid search + conversation)
+  GET    /documents                 — List all indexed source documents
+  DELETE /documents/{source}        — Remove a document and all its vectors
+  GET    /health                    — Service health check
+
+  [Phase 3 — Conversation]
+  POST   /conversations             — Create a new conversation session
+  GET    /conversations/{id}        — Get conversation history
+  DELETE /conversations/{id}        — Clear a conversation session
 
 Design decisions:
-  • File ingestion uses FastAPI BackgroundTasks so the HTTP response is
-    returned immediately (202 Accepted) and indexing continues async.
-    For a portfolio project this avoids timeouts on large PDFs without
-    needing Celery/Redis.
-  • All routes are registered on an APIRouter so main.py stays clean.
-  • Every route that mutates state is guarded by verify_api_key.
-  • File validation (type + size) happens BEFORE writing to disk.
-  • Temporary files are always cleaned up in a finally block.
+  • File ingestion uses BackgroundTasks for immediate 202 response.
+  • Query route now forwards per-request feature flags (use_hybrid etc.)
+    to the HybridRetriever, overriding global config when provided.
+  • Conversation session must be created before use (explicit lifecycle).
+  • All mutation routes are guarded by verify_api_key.
 """
 
 import logging
@@ -39,10 +41,17 @@ from fastapi import (
     status,
 )
 
-from app.api.dependencies import get_rag_engine, get_vector_store
+from app.api.dependencies import (
+    get_conversation_store,
+    get_rag_engine,
+    get_vector_store,
+)
 from app.core.config import Settings, get_settings
 from app.core.security import verify_api_key
 from app.models.schemas import (
+    ConversationResponse,
+    ConversationTurnResponse,
+    CreateConversationResponse,
     DeleteResponse,
     DocumentInfo,
     DocumentListResponse,
@@ -53,6 +62,7 @@ from app.models.schemas import (
     UploadResponse,
 )
 from app.services.chunker import ChunkingService
+from app.services.conversation import ConversationStore
 from app.services.parser import UnsupportedFileTypeError, get_parser
 from app.services.rag_engine import RAGEngine
 from app.services.vector_store import VectorStore, VectorStoreError
@@ -189,7 +199,7 @@ async def upload_document(
     return UploadResponse(
         status="accepted",
         document_id=doc_id,
-        chunks_indexed=0,   # will be populated async; 0 indicates pending
+        chunks_indexed=0,
         filename=filename,
         message=(
             f"Document '{filename}' received and queued for indexing. "
@@ -205,8 +215,10 @@ async def upload_document(
     response_model=QueryResponse,
     summary="Ask a question about uploaded documents",
     description=(
-        "Submit a natural-language question. The system retrieves the most "
-        "relevant document chunks and generates a cited answer using an LLM."
+        "Submit a natural-language question. The system uses hybrid search "
+        "(BM25 + vector) and optional re-ranking to retrieve the most relevant "
+        "document chunks, then generates a cited answer using an LLM. "
+        "Pass a conversation_id to enable multi-turn chat memory."
     ),
     tags=["Query"],
 )
@@ -220,7 +232,10 @@ async def query_documents(
     start_ms = time.monotonic()
 
     try:
-        rag_response = await rag.query(question=request.question)
+        rag_response = await rag.query(
+            question=request.question,
+            conversation_id=request.conversation_id,
+        )
     except VectorStoreError as exc:
         logger.error("query: VectorStore error — %s", exc)
         raise HTTPException(
@@ -252,6 +267,10 @@ async def query_documents(
         tokens_used=rag_response.tokens_used,
         latency_ms=latency_ms,
         model=rag_response.model,
+        rewritten_query=rag_response.rewritten_query,
+        conversation_id=request.conversation_id,
+        used_hybrid=rag_response.used_hybrid,
+        used_reranking=rag_response.used_reranking,
     )
 
 
@@ -278,8 +297,6 @@ async def list_documents(
             detail=str(exc),
         ) from exc
 
-    # Build info per document (chunk counts require a separate query per source,
-    # so we keep it simple and just list filenames for now)
     docs = [DocumentInfo(filename=s, total_chunks=0) for s in sources]
 
     return DocumentListResponse(
@@ -329,6 +346,90 @@ async def delete_document(
     )
 
 
+# ── Conversations (Phase 3 — M15) ─────────────────────────────────────────────
+
+@router.post(
+    "/conversations",
+    response_model=CreateConversationResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Create a conversation session",
+    description=(
+        "Create a new multi-turn conversation session. Returns a session_id "
+        "that you pass in subsequent POST /query requests via conversation_id "
+        "to maintain chat history across multiple questions."
+    ),
+    tags=["Conversations"],
+)
+async def create_conversation(
+    conv_store: ConversationStore = Depends(get_conversation_store),
+    _auth: str | None = Security(verify_api_key),
+) -> CreateConversationResponse:
+    """Create and return a new conversation session."""
+    session = conv_store.create_session()
+    logger.info("create_conversation: Created session '%s'", session.session_id)
+    return CreateConversationResponse(
+        session_id=session.session_id,
+        message=(
+            f"Conversation session '{session.session_id}' created. "
+            "Pass this ID as conversation_id in POST /query to maintain history."
+        ),
+    )
+
+
+@router.get(
+    "/conversations/{session_id}",
+    response_model=ConversationResponse,
+    summary="Get conversation history",
+    description="Retrieve the full message history for an existing conversation session.",
+    tags=["Conversations"],
+)
+async def get_conversation(
+    session_id: str,
+    conv_store: ConversationStore = Depends(get_conversation_store),
+    _auth: str | None = Security(verify_api_key),
+) -> ConversationResponse:
+    """Return conversation history for the given session ID."""
+    session = conv_store.get_session(session_id)
+    if session is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation session '{session_id}' not found or has expired.",
+        )
+
+    return ConversationResponse(
+        session_id=session.session_id,
+        turn_count=session.turn_count,
+        history=[
+            ConversationTurnResponse(role=msg.role, content=msg.content)
+            for msg in session.history
+        ],
+        created_at=session.created_at.isoformat(),
+        last_active=session.last_active.isoformat(),
+    )
+
+
+@router.delete(
+    "/conversations/{session_id}",
+    summary="Clear a conversation session",
+    description="Delete all history for a conversation session.",
+    tags=["Conversations"],
+    status_code=status.HTTP_200_OK,
+)
+async def delete_conversation(
+    session_id: str,
+    conv_store: ConversationStore = Depends(get_conversation_store),
+    _auth: str | None = Security(verify_api_key),
+) -> dict:
+    """Clear and delete the given conversation session."""
+    deleted = conv_store.clear_session(session_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Conversation session '{session_id}' not found.",
+        )
+    return {"status": "deleted", "session_id": session_id}
+
+
 # ── Health ─────────────────────────────────────────────────────────────────────
 
 @router.get(
@@ -340,6 +441,7 @@ async def delete_document(
 )
 async def health_check(
     vector_store: VectorStore = Depends(get_vector_store),
+    conv_store: ConversationStore = Depends(get_conversation_store),
     settings: Settings = Depends(get_settings),
 ) -> HealthResponse:
     """Return API health status including vector store chunk count."""
@@ -351,7 +453,7 @@ async def health_check(
 
     return HealthResponse(
         status="healthy",
-        version="2.0.0",
+        version="3.0.0",
         app_name=settings.APP_NAME,
         vector_store_chunks=chunk_count,
     )

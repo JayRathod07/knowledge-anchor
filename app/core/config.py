@@ -10,6 +10,15 @@ Phase 2 additions:
   - MAX_FILE_SIZE_MB for upload size limiting
   - ALLOWED_EXTENSIONS whitelist for file type validation
   - CORS_ORIGINS for configurable cross-origin access
+
+Phase 3 additions:
+  - USE_HYBRID_SEARCH    : enable BM25 + vector fusion
+  - USE_RERANKING        : enable cross-encoder re-ranking
+  - USE_QUERY_REWRITING  : enable LLM query rewriting
+  - CONVERSATION_TTL_MINUTES : session expiry window
+  - BM25_TOP_K           : keyword retrieval candidate count
+  - RERANK_TOP_K         : final top-k after re-ranking
+  - RERANKER_MODEL       : cross-encoder model name
 """
 
 import logging
@@ -63,6 +72,24 @@ class Settings(BaseSettings):
     # ── CORS (Phase 2) ────────────────────────────────────────────────────────
     # Comma-separated list of allowed origins, or "*" for development.
     CORS_ORIGINS: str = "*"
+
+    # ── Advanced RAG (Phase 3) ───────────────────────────────────────────────
+    # Hybrid search: merge BM25 keyword results with vector results via RRF.
+    USE_HYBRID_SEARCH: bool = True
+    BM25_TOP_K: int = 10        # keyword candidates fetched before RRF
+
+    # Re-ranking: cross-encoder model re-scores candidates for precision.
+    # Requires: pip install sentence-transformers  (disabled if not installed)
+    USE_RERANKING: bool = False
+    RERANK_TOP_K: int = 5
+    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+
+    # Query rewriting: LLM reformulates ambiguous queries before retrieval.
+    # Adds ~0.5s latency per query; disabled by default.
+    USE_QUERY_REWRITING: bool = False
+
+    # Conversation memory: TTL for in-memory sessions (0 = never expire).
+    CONVERSATION_TTL_MINUTES: int = 30
 
     model_config = SettingsConfigDict(
         env_file=".env",

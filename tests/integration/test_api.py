@@ -5,20 +5,20 @@ Integration tests for the KnowledgeAnchor FastAPI application.
 
 Strategy:
   • Uses FastAPI TestClient (synchronous HTTPX-based client) — no real server needed.
-  • The VectorStore dependency is overridden with a lightweight fake that keeps
-    data in-memory, so tests do NOT require a real ChromaDB instance or OpenAI API key.
-  • The RAGEngine dependency is overridden with a fake that returns predictable
-    responses, so tests do NOT consume OpenAI tokens.
-  • Tests verify HTTP status codes, response schemas, and business logic — NOT
-    internal implementation details.
+  • Heavy dependencies overridden with lightweight fakes:
+      - FakeVectorStore   : in-memory, no ChromaDB
+      - FakeRAGEngine     : deterministic responses, no OpenAI
+      - FakeConversationStore : real ConversationStore (it's pure Python, no deps)
+  • Tests verify HTTP status codes, response schemas, and business logic.
 
 Test groups:
   1. Health endpoint
   2. Upload endpoint (valid + invalid inputs)
-  3. Query endpoint (valid + invalid inputs)
+  3. Query endpoint (valid + invalid inputs + Phase 3 fields)
   4. Documents list endpoint
   5. Document delete endpoint
   6. Authentication (when API_KEY is set)
+  7. Conversations (Phase 3 — M15)
 """
 
 import io
@@ -28,9 +28,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
-from app.api.dependencies import get_rag_engine, get_vector_store
+from app.api.dependencies import get_conversation_store, get_rag_engine, get_vector_store
 from app.core.config import get_settings
 from app.main import create_app
+from app.services.conversation import ConversationStore
 from app.services.rag_engine import RAGResponse
 from app.services.vector_store import SearchResult
 
@@ -89,12 +90,20 @@ class FakeVectorStore:
 class FakeRAGEngine:
     """Fake RAG engine that returns a deterministic canned response."""
 
-    async def query(self, question: str, conversation_history=None) -> RAGResponse:
+    async def query(
+        self,
+        question: str,
+        conversation_history=None,
+        conversation_id: Optional[str] = None,
+    ) -> RAGResponse:
         return RAGResponse(
             answer=f"Fake answer to: {question}",
             sources=[],
             tokens_used=42,
             model="fake-model",
+            rewritten_query=question,
+            used_hybrid=True,
+            used_reranking=False,
         )
 
 
@@ -107,30 +116,35 @@ def fake_store() -> FakeVectorStore:
 
 
 @pytest.fixture
-def client(fake_store: FakeVectorStore) -> TestClient:
-    """
-    TestClient with both heavy dependencies overridden.
+def fake_conv_store() -> ConversationStore:
+    """A fresh real ConversationStore for each test (pure Python, no mocking needed)."""
+    return ConversationStore(ttl_minutes=30)
 
-    - VectorStore → FakeVectorStore (no ChromaDB / OpenAI)
-    - RAGEngine   → FakeRAGEngine   (no OpenAI)
-    - Settings    → real settings with a dummy OPENAI_API_KEY injected
+
+@pytest.fixture
+def client(fake_store: FakeVectorStore, fake_conv_store: ConversationStore) -> TestClient:
     """
-    # Clear lru_cache so the fresh Settings instance is used
+    TestClient with all heavy dependencies overridden.
+
+    - VectorStore       → FakeVectorStore (no ChromaDB / OpenAI)
+    - RAGEngine         → FakeRAGEngine   (no OpenAI)
+    - ConversationStore → real ConversationStore (pure Python, no deps)
+    - Settings          → real settings with a dummy OPENAI_API_KEY injected
+    """
     get_settings.cache_clear()
-
     app = create_app()
 
-    # Override settings to avoid needing a real .env file
     from app.core.config import Settings
     mock_settings = Settings(
         OPENAI_API_KEY="sk-test-fake-key",
-        API_KEY="",           # auth disabled by default
+        API_KEY="",
         DEBUG=True,
     )
 
     app.dependency_overrides[get_settings] = lambda: mock_settings
     app.dependency_overrides[get_vector_store] = lambda: fake_store
     app.dependency_overrides[get_rag_engine] = lambda: FakeRAGEngine()
+    app.dependency_overrides[get_conversation_store] = lambda: fake_conv_store
 
     with TestClient(app, raise_server_exceptions=True) as c:
         yield c
@@ -139,10 +153,9 @@ def client(fake_store: FakeVectorStore) -> TestClient:
 
 
 @pytest.fixture
-def authed_client(fake_store: FakeVectorStore) -> TestClient:
+def authed_client(fake_store: FakeVectorStore, fake_conv_store: ConversationStore) -> TestClient:
     """TestClient with API key authentication ENABLED."""
     get_settings.cache_clear()
-
     app = create_app()
 
     from app.core.config import Settings
@@ -155,6 +168,7 @@ def authed_client(fake_store: FakeVectorStore) -> TestClient:
     app.dependency_overrides[get_settings] = lambda: mock_settings
     app.dependency_overrides[get_vector_store] = lambda: fake_store
     app.dependency_overrides[get_rag_engine] = lambda: FakeRAGEngine()
+    app.dependency_overrides[get_conversation_store] = lambda: fake_conv_store
 
     with TestClient(app, raise_server_exceptions=True) as c:
         yield c
@@ -205,7 +219,7 @@ class TestHealth:
     def test_health_response_schema(self, client: TestClient) -> None:
         data = client.get("/health").json()
         assert data["status"] == "healthy"
-        assert data["version"] == "2.0.0"
+        assert data["version"] == "3.0.0"
         assert "app_name" in data
         assert "vector_store_chunks" in data
 
@@ -410,3 +424,115 @@ class TestAuthentication:
     def test_401_response_has_detail(self, authed_client: TestClient) -> None:
         data = authed_client.get("/documents").json()
         assert "detail" in data
+
+
+# ── 7. Phase 3 — Query Response Fields ───────────────────────────────────────
+
+class TestQueryPhase3Fields:
+    def test_query_response_has_rewritten_query(self, client: TestClient) -> None:
+        data = client.post("/query", json={"question": "What is RAG?"}).json()
+        assert "rewritten_query" in data
+
+    def test_query_response_has_used_hybrid(self, client: TestClient) -> None:
+        data = client.post("/query", json={"question": "test"}).json()
+        assert "used_hybrid" in data
+
+    def test_query_response_has_used_reranking(self, client: TestClient) -> None:
+        data = client.post("/query", json={"question": "test"}).json()
+        assert "used_reranking" in data
+
+    def test_query_response_conversation_id_is_none_by_default(
+        self, client: TestClient
+    ) -> None:
+        data = client.post("/query", json={"question": "test"}).json()
+        assert data["conversation_id"] is None
+
+    def test_query_with_conversation_id_echoes_it(
+        self, client: TestClient, fake_conv_store: ConversationStore
+    ) -> None:
+        session = fake_conv_store.create_session()
+        data = client.post(
+            "/query",
+            json={"question": "Follow up?", "conversation_id": session.session_id},
+        ).json()
+        assert data["conversation_id"] == session.session_id
+
+
+# ── 8. Phase 3 — Conversations ────────────────────────────────────────────────
+
+class TestConversations:
+    def test_create_conversation_returns_201(self, client: TestClient) -> None:
+        response = client.post("/conversations")
+        assert response.status_code == 201
+
+    def test_create_conversation_response_has_session_id(
+        self, client: TestClient
+    ) -> None:
+        data = client.post("/conversations").json()
+        assert "session_id" in data
+        assert len(data["session_id"]) == 36  # UUID4
+
+    def test_create_conversation_response_has_message(
+        self, client: TestClient
+    ) -> None:
+        data = client.post("/conversations").json()
+        assert "message" in data
+
+    def test_two_conversations_have_different_ids(self, client: TestClient) -> None:
+        id1 = client.post("/conversations").json()["session_id"]
+        id2 = client.post("/conversations").json()["session_id"]
+        assert id1 != id2
+
+    def test_get_conversation_returns_200(self, client: TestClient) -> None:
+        session_id = client.post("/conversations").json()["session_id"]
+        response = client.get(f"/conversations/{session_id}")
+        assert response.status_code == 200
+
+    def test_get_conversation_response_schema(self, client: TestClient) -> None:
+        session_id = client.post("/conversations").json()["session_id"]
+        data = client.get(f"/conversations/{session_id}").json()
+        assert "session_id" in data
+        assert "turn_count" in data
+        assert "history" in data
+        assert "created_at" in data
+        assert "last_active" in data
+
+    def test_get_nonexistent_conversation_returns_404(
+        self, client: TestClient
+    ) -> None:
+        response = client.get("/conversations/nonexistent-id")
+        assert response.status_code == 404
+
+    def test_new_conversation_has_empty_history(self, client: TestClient) -> None:
+        session_id = client.post("/conversations").json()["session_id"]
+        data = client.get(f"/conversations/{session_id}").json()
+        assert data["history"] == []
+        assert data["turn_count"] == 0
+
+    def test_delete_conversation_returns_200(self, client: TestClient) -> None:
+        session_id = client.post("/conversations").json()["session_id"]
+        response = client.delete(f"/conversations/{session_id}")
+        assert response.status_code == 200
+
+    def test_delete_conversation_response_schema(self, client: TestClient) -> None:
+        session_id = client.post("/conversations").json()["session_id"]
+        data = client.delete(f"/conversations/{session_id}").json()
+        assert data["status"] == "deleted"
+        assert data["session_id"] == session_id
+
+    def test_delete_nonexistent_conversation_returns_404(
+        self, client: TestClient
+    ) -> None:
+        response = client.delete("/conversations/nonexistent-id")
+        assert response.status_code == 404
+
+    def test_deleted_conversation_not_retrievable(self, client: TestClient) -> None:
+        session_id = client.post("/conversations").json()["session_id"]
+        client.delete(f"/conversations/{session_id}")
+        response = client.get(f"/conversations/{session_id}")
+        assert response.status_code == 404
+
+    def test_health_version_is_3(self, client: TestClient) -> None:
+        """Phase 3 bumps the API version to 3.0.0."""
+        data = client.get("/health").json()
+        assert data["version"] == "3.0.0"
