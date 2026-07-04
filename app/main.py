@@ -1,20 +1,23 @@
 """
 app/main.py
 ────────────
-FastAPI application entry point for KnowledgeAnchor — Phase 2.
+FastAPI application entry point for KnowledgeAnchor — Phase 4.
 
 Responsibilities:
   1. Create and configure the FastAPI app instance.
-  2. Register CORS middleware with environment-controlled origins.
+  2. Register CORS + request-logging middleware.
   3. Mount the API router (all routes defined in app/api/routes.py).
   4. Attach global exception handlers so every error has a consistent JSON shape.
-  5. Use the lifespan context manager to run startup / shutdown logic:
-       - Startup  : configure structured logging, log configuration summary.
-       - Shutdown : log graceful shutdown message.
+  5. Use the lifespan context manager to run startup / shutdown logic.
+
+Phase 4 additions:
+  - RequestLoggingMiddleware from app.core.monitoring (M20)
+  - Version bump to 4.0.0
 
 Usage:
-    uvicorn app.main:app --reload                  # development
+    uvicorn app.main:app --reload                    # development
     uvicorn app.main:app --host 0.0.0.0 --port 8000  # production
+    docker-compose up --build                        # containerised
 """
 
 import logging
@@ -28,6 +31,7 @@ from fastapi.responses import JSONResponse
 from app.api.routes import router
 from app.core.config import get_settings
 from app.core.logging import setup_logging
+from app.core.monitoring import RequestLoggingMiddleware
 
 # ── Lifespan ───────────────────────────────────────────────────────────────────
 
@@ -82,7 +86,7 @@ def create_app() -> FastAPI:
             "Enterprise RAG system: upload documents and ask questions with "
             "source citations. Built with FastAPI, OpenAI, and ChromaDB."
         ),
-        version="2.0.0",
+        version="4.0.0",
         docs_url="/docs",
         redoc_url="/redoc",
         openapi_url="/openapi.json",
@@ -94,7 +98,8 @@ def create_app() -> FastAPI:
         license_info={"name": "MIT"},
     )
 
-    # ── CORS ───────────────────────────────────────────────────────────────────
+    # ── Middleware ─────────────────────────────────────────────────────────────
+    # Note: middleware is applied in reverse order — CORS first, then logging.
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
@@ -102,6 +107,8 @@ def create_app() -> FastAPI:
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    # Phase 4: request-level monitoring (logs every request to data/request_logs.jsonl)
+    app.add_middleware(RequestLoggingMiddleware)
 
     # ── Routes ─────────────────────────────────────────────────────────────────
     app.include_router(router)

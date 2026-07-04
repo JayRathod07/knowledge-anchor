@@ -47,6 +47,7 @@ from app.api.dependencies import (
     get_vector_store,
 )
 from app.core.config import Settings, get_settings
+from app.core.monitoring import QueryMonitor
 from app.core.security import verify_api_key
 from app.models.schemas import (
     ConversationResponse,
@@ -260,6 +261,20 @@ async def query_documents(
         )
         for sr in rag_response.sources
     ]
+
+    # Phase 4 — log query metrics
+    QueryMonitor.log_query(
+        question=request.question,
+        answer=rag_response.answer,
+        latency_ms=latency_ms,
+        tokens_used=rag_response.tokens_used,
+        model=rag_response.model,
+        source_count=len(rag_response.sources),
+        rewritten_query=rag_response.rewritten_query,
+        used_hybrid=rag_response.used_hybrid,
+        used_reranking=rag_response.used_reranking,
+        conversation_id=request.conversation_id,
+    )
 
     return QueryResponse(
         answer=rag_response.answer,

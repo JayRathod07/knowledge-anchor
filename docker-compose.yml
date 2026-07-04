@@ -1,0 +1,98 @@
+# ─────────────────────────────────────────────────────────────────
+#  KnowledgeAnchor — Docker Compose (Full Stack)
+# ─────────────────────────────────────────────────────────────────
+#
+# Services:
+#   api       FastAPI backend      → http://localhost:8000
+#   frontend  Streamlit UI         → exposed via nginx
+#   nginx     Reverse proxy        → http://localhost (port 80)
+#             /       → Streamlit
+#             /api/   → FastAPI
+#             /docs   → Swagger UI
+#
+# Quick Start:
+#   1. Copy .env.example to .env
+#   2. Add: OPENAI_API_KEY=sk-...
+#   3. Run: docker-compose up --build
+#   4. Open: http://localhost
+#
+# Production tips:
+#   - Set API_KEY in .env to enable auth
+#   - Set CORS_ORIGINS to your domain
+#   - Replace nginx with a cloud load balancer (ALB / Cloud Run Ingress)
+# ─────────────────────────────────────────────────────────────────
+
+version: "3.9"
+
+services:
+
+  # ── FastAPI Backend ──────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: ka-api
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - VECTOR_DB_PATH=/app/data/chroma_db
+    volumes:
+      # Persist ChromaDB and query logs across container restarts
+      - ka_data:/app/data
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c",
+             "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    networks:
+      - ka-net
+
+  # ── Streamlit Frontend ───────────────────────────────────────────
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend
+    container_name: ka-frontend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      # Frontend calls the API service via internal Docker network
+      - API_BASE_URL=http://api:8000
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - "8501"
+    networks:
+      - ka-net
+
+  # ── Nginx Reverse Proxy ──────────────────────────────────────────
+  nginx:
+    image: nginx:1.27-alpine
+    container_name: ka-nginx
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./docker/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - api
+      - frontend
+    networks:
+      - ka-net
+
+# ── Named Volume ────────────────────────────────────────────────────
+volumes:
+  ka_data:
+    name: knowledge-anchor-data
+
+# ── Network ─────────────────────────────────────────────────────────
+networks:
+  ka-net:
+    name: knowledge-anchor-network
