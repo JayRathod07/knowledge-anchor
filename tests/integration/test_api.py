@@ -219,7 +219,7 @@ class TestHealth:
     def test_health_response_schema(self, client: TestClient) -> None:
         data = client.get("/health").json()
         assert data["status"] == "healthy"
-        assert data["version"] == "3.0.0"
+        assert data["version"] == "4.0.0"
         assert "app_name" in data
         assert "vector_store_chunks" in data
 
@@ -533,6 +533,6 @@ class TestConversations:
         assert response.status_code == 404
 
     def test_health_version_is_3(self, client: TestClient) -> None:
-        """Phase 3 bumps the API version to 3.0.0."""
+        """Phase 4 bumps the API version to 4.0.0."""
         data = client.get("/health").json()
-        assert data["version"] == "3.0.0"
+        assert data["version"] == "4.0.0"

@@ -1,47 +1,31 @@
 """
 frontend/app.py
 ────────────────
-KnowledgeAnchor — Premium Streamlit Chat Interface
+KnowledgeAnchor — Premium Streamlit Chat Interface (Phase 4)
 
-Phase 1 UI Features:
-  • Document upload panel (PDF, DOCX, TXT) with indexing feedback
-  • Full conversational chat interface with message history
-  • Expandable source citation panel for every answer
-  • "I don't know" detection with a distinct visual style
-  • Token usage tracker in the sidebar
-  • Indexed document list with delete capability
-  • Responsive dark-mode design with custom CSS
+Fully decoupled client calling the FastAPI backend over HTTP.
+Does NOT import heavy ML packages or vector databases directly.
 """
 
-import asyncio
 import os
 import sys
 from pathlib import Path
 from typing import List
 
+import requests
 import streamlit as st
 
 # ── Path Setup ────────────────────────────────────────────────────────────────
-# Allow imports from the project root even when launched from /frontend
+# Allow importing utility functions
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.core.config import get_settings
-from app.services.chunker import ChunkingService
-from app.services.parser import DocumentParseError, UnsupportedFileTypeError, get_parser
-from app.services.rag_engine import ChatMessage, RAGEngine
-from app.services.vector_store import VectorStore, VectorStoreError
-from app.utils.helpers import (
-    cleanup_temp_file,
-    format_source_citation,
-    save_temp_file,
-    setup_logging,
-    truncate,
-    validate_file_size,
-)
+from app.utils.helpers import format_source_citation, truncate
 
-setup_logging()
+# ── API Connection Configuration ──────────────────────────────────────────────
+API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000").rstrip("/")
+API_KEY = os.environ.get("API_KEY", "")
 
 # ── Page Configuration ────────────────────────────────────────────────────────
 st.set_page_config(
@@ -50,7 +34,7 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded",
     menu_items={
-        "About": "KnowledgeAnchor: Enterprise RAG System — Phase 1",
+        "About": "KnowledgeAnchor: Enterprise RAG System — Phase 4",
     },
 )
 
@@ -303,7 +287,6 @@ html, body, [class*="css"] {
 </style>
 """, unsafe_allow_html=True)
 
-
 # ── Session State Initialisation ──────────────────────────────────────────────
 
 def _init_state() -> None:
@@ -311,116 +294,97 @@ def _init_state() -> None:
         "messages": [],           # List[dict] — chat history
         "total_tokens": 0,        # int — cumulative token usage
         "query_count": 0,         # int — number of queries this session
-        "indexed_docs": [],       # List[str] — filenames indexed this session
-        "services_ready": False,  # bool — True once settings loaded OK
-        "vector_store": None,
-        "rag_engine": None,
-        "chunker": None,
-        "settings": None,
+        "conversation_id": None,  # str — UUID from backend session manager
+        "system_healthy": False,  # bool — True once backend connection confirmed
+        "vector_chunks": 0,       # int — chunks currently in vector db
+        "backend_version": "N/A", # str — API version
     }
     for key, val in defaults.items():
         if key not in st.session_state:
             st.session_state[key] = val
 
-
 _init_state()
 
+# ── Helper for API Requests ──────────────────────────────────────────────────
 
-# ── Service Initialisation ────────────────────────────────────────────────────
+def api_request(method: str, endpoint: str, **kwargs) -> requests.Response:
+    """Helper to perform requests to FastAPI with key injection and timeout."""
+    headers = kwargs.pop("headers", {})
+    if API_KEY:
+        headers["X-API-Key"] = API_KEY
+    url = f"{API_BASE_URL}{endpoint}"
+    return requests.request(method, url, headers=headers, timeout=60, **kwargs)
 
-@st.cache_resource(show_spinner=False)
-def load_services():
-    """
-    Initialise and cache all backend services.
+# ── Backend Connection & Conversation Initialisation ──────────────────────────
 
-    Using @st.cache_resource means these are created once per process,
-    not once per Streamlit rerun — critical for ChromaDB and OpenAI clients.
-    """
+def check_backend_and_init_session() -> None:
+    """Check API health and initialize conversation session."""
     try:
-        settings = get_settings()
-        # Ensure data directories exist
-        Path(settings.VECTOR_DB_PATH).mkdir(parents=True, exist_ok=True)
-        Path("data/raw").mkdir(parents=True, exist_ok=True)
-
-        vector_store = VectorStore(
-            db_path=settings.VECTOR_DB_PATH,
-            collection_name=settings.COLLECTION_NAME,
-            openai_api_key=settings.OPENAI_API_KEY,
-            embedding_model=settings.EMBEDDING_MODEL,
-        )
-        chunker = ChunkingService(
-            chunk_size=settings.CHUNK_SIZE,
-            chunk_overlap=settings.CHUNK_OVERLAP,
-        )
-        rag_engine = RAGEngine(
-            vector_store=vector_store,
-            openai_api_key=settings.OPENAI_API_KEY,
-            llm_model=settings.LLM_MODEL,
-            top_k=settings.TOP_K_RETRIEVAL,
-        )
-        return settings, vector_store, chunker, rag_engine, None  # None = no error
-
+        health_resp = api_request("GET", "/health")
+        if health_resp.status_code == 200:
+            data = health_resp.json()
+            st.session_state.system_healthy = True
+            st.session_state.vector_chunks = data.get("vector_store_chunks", 0)
+            st.session_state.backend_version = data.get("version", "4.0.0")
+        else:
+            st.session_state.system_healthy = False
+            st.session_state.init_error = f"API returned non-200 status code: {health_resp.status_code}"
+            return
     except Exception as exc:
-        return None, None, None, None, str(exc)
+        st.session_state.system_healthy = False
+        st.session_state.init_error = f"Could not connect to backend API at {API_BASE_URL}: {exc}"
+        return
 
+    # Initialize multi-turn chat session id if missing
+    if not st.session_state.conversation_id:
+        try:
+            conv_resp = api_request("POST", "/conversations")
+            if conv_resp.status_code == 201:
+                st.session_state.conversation_id = conv_resp.json().get("session_id")
+        except Exception as exc:
+            st.warning(f"Could not create conversation session: {exc}")
 
-# Load services and store in session state
-if not st.session_state.services_ready:
-    settings, vs, chunker, rag, error = load_services()
-    if error:
-        st.session_state.services_ready = False
-        st.session_state.init_error = error
-    else:
-        st.session_state.settings = settings
-        st.session_state.vector_store = vs
-        st.session_state.chunker = chunker
-        st.session_state.rag_engine = rag
-        st.session_state.services_ready = True
-        st.session_state.init_error = None
-
+check_backend_and_init_session()
 
 # ── Header ────────────────────────────────────────────────────────────────────
 
-st.markdown("""
+st.markdown(f"""
 <div class="ka-header">
     <div class="ka-logo">⚓</div>
     <div>
         <div class="ka-title">KnowledgeAnchor</div>
         <div class="ka-subtitle">Enterprise Document Intelligence · Retrieval-Augmented Generation</div>
     </div>
-    <div class="ka-badge">PHASE 1 · MVP</div>
+    <div class="ka-badge">PHASE 4 · PRODUCTION</div>
 </div>
 """, unsafe_allow_html=True)
 
-# ── Error Banner ──────────────────────────────────────────────────────────────
+# ── Error Banner if API Offline ───────────────────────────────────────────────
 
-if not st.session_state.services_ready:
-    err = getattr(st.session_state, "init_error", "Unknown error")
+if not st.session_state.system_healthy:
+    err = getattr(st.session_state, "init_error", "Unknown connection error")
     st.error(f"""
-**⚠️ Initialisation Failed**
+**⚠️ Backend API Connection Failed**
 
 {err}
 
-**To fix this:**
-1. Copy `.env.example` to `.env` in the project root.
-2. Add your OpenAI API key: `OPENAI_API_KEY=sk-...`
-3. Restart the Streamlit server.
+**To troubleshoot:**
+1. Ensure your backend FastAPI container/server is running at `{API_BASE_URL}`.
+2. If running locally, check if `.env` has correct keys and uvicorn is running.
+3. If running in Docker, wait 10-15 seconds for the backend DB to initialize.
     """)
+    if st.button("🔄 Retry Connection"):
+        st.rerun()
     st.stop()
-
 
 # ── Sidebar ───────────────────────────────────────────────────────────────────
 
 with st.sidebar:
-    # ── Logo & Status ─────────────────────────────────────────────────────
     st.markdown('<div class="section-title">System Status</div>', unsafe_allow_html=True)
-
-    vs: VectorStore = st.session_state.vector_store
-    total_chunks = vs.total_chunks
 
     col1, col2 = st.columns(2)
     with col1:
-        st.metric("📄 Chunks", total_chunks)
+        st.metric("📄 Chunks", st.session_state.vector_chunks)
     with col2:
         st.metric("💬 Queries", st.session_state.query_count)
 
@@ -444,62 +408,33 @@ with st.sidebar:
         if st.button("⚡ Index Document", use_container_width=True, key="btn_index"):
             file_bytes = uploaded_file.read()
             filename = uploaded_file.name
-            suffix = Path(filename).suffix.lower()
 
-            with st.spinner(f"Processing `{filename}`…"):
-                tmp_path = None
+            with st.spinner(f"Uploading and indexing `{filename}`…"):
                 try:
-                    # Validate
-                    validate_file_size(file_bytes)
-
-                    # Save to temp file
-                    tmp_path = save_temp_file(file_bytes, suffix)
-
-                    # Parse
-                    parser = get_parser(tmp_path)
-                    raw_chunks = parser.parse(tmp_path)
-
-                    if not raw_chunks:
-                        st.warning("⚠️ No text could be extracted from this document.")
-                    else:
-                        # Chunk
-                        chunker: ChunkingService = st.session_state.chunker
-                        text_chunks = chunker.chunk(raw_chunks)
-
-                        # Store in vector DB
-                        vs: VectorStore = st.session_state.vector_store
-                        count = vs.add_chunks(text_chunks)
-
-                        if filename not in st.session_state.indexed_docs:
-                            st.session_state.indexed_docs.append(filename)
-
+                    files = {"file": (filename, file_bytes)}
+                    upload_resp = api_request("POST", "/upload", files=files)
+                    if upload_resp.status_code in (200, 202):
                         st.success(
-                            f"✅ **{filename}** indexed!\n\n"
-                            f"Pages/sections: **{len(raw_chunks)}** → "
-                            f"Chunks: **{count}**"
+                            f"✅ **{filename}** accepted!\n\n"
+                            f"Document has been queued for background indexing."
                         )
-
-                except UnsupportedFileTypeError as exc:
-                    st.error(f"❌ Unsupported type: {exc}")
-                except DocumentParseError as exc:
-                    st.error(f"❌ Parse error: {exc}")
-                except ValueError as exc:
-                    st.error(f"❌ Validation error: {exc}")
-                except VectorStoreError as exc:
-                    st.error(f"❌ Storage error: {exc}")
+                        # Refresh health info to see if count updated (FastAPI bg task may take 1-2s)
+                        st.rerun()
+                    else:
+                        st.error(f"❌ Upload failed: {upload_resp.json().get('detail', 'Unknown error')}")
                 except Exception as exc:
                     st.error(f"❌ Unexpected error: {exc}")
-                finally:
-                    if tmp_path:
-                        cleanup_temp_file(tmp_path)
 
     # ── Indexed Documents ─────────────────────────────────────────────────
     st.markdown('<div class="section-title">Indexed Documents</div>', unsafe_allow_html=True)
 
+    sources = []
     try:
-        sources = vs.list_sources()
+        docs_resp = api_request("GET", "/documents")
+        if docs_resp.status_code == 200:
+            sources = [doc["filename"] for doc in docs_resp.json().get("documents", [])]
     except Exception:
-        sources = []
+        pass
 
     if not sources:
         st.caption("No documents indexed yet.")
@@ -517,34 +452,40 @@ with st.sidebar:
             with col_del:
                 if st.button("🗑", key=f"del_{source}", help=f"Remove {source}"):
                     try:
-                        deleted = vs.delete_by_source(source)
-                        st.success(f"Removed {deleted} chunk(s) for `{source}`")
-                        st.rerun()
-                    except VectorStoreError as exc:
+                        del_resp = api_request("DELETE", f"/documents/{source}")
+                        if del_resp.status_code == 200:
+                            st.success(f"Removed `{source}`")
+                            st.rerun()
+                        else:
+                            st.error(f"Delete failed: {del_resp.json().get('detail', 'Unknown error')}")
+                    except Exception as exc:
                         st.error(f"Delete failed: {exc}")
 
     # ── Settings Summary ──────────────────────────────────────────────────
-    st.markdown('<div class="section-title">Configuration</div>', unsafe_allow_html=True)
-    cfg = st.session_state.settings
-    st.caption(f"**Model**: {cfg.LLM_MODEL}")
-    st.caption(f"**Embedding**: {cfg.EMBEDDING_MODEL}")
-    st.caption(f"**Chunk size**: {cfg.CHUNK_SIZE} chars · overlap {cfg.CHUNK_OVERLAP}")
-    st.caption(f"**Top-K retrieval**: {cfg.TOP_K_RETRIEVAL}")
+    st.markdown('<div class="section-title">System Configuration</div>', unsafe_allow_html=True)
+    st.caption(f"**API URL**: {API_BASE_URL}")
+    st.caption(f"**Version**: {st.session_state.backend_version}")
+    st.caption(f"**Conversation ID**: {st.session_state.conversation_id[:8] if st.session_state.conversation_id else 'N/A'}...")
 
     # ── Clear Chat ────────────────────────────────────────────────────────
     st.markdown("---")
     if st.button("🗑️ Clear Chat History", use_container_width=True, key="btn_clear"):
+        if st.session_state.conversation_id:
+            try:
+                api_request("DELETE", f"/conversations/{st.session_state.conversation_id}")
+            except Exception:
+                pass
         st.session_state.messages = []
         st.session_state.query_count = 0
         st.session_state.total_tokens = 0
+        st.session_state.conversation_id = None
         st.rerun()
-
 
 # ── Main Chat Area ────────────────────────────────────────────────────────────
 
 # Empty state
 if not st.session_state.messages:
-    if vs.total_chunks == 0:
+    if st.session_state.vector_chunks <= 0:
         st.markdown("""
 <div style="text-align:center; padding: 3rem 1rem; color: #4a5568;">
     <div style="font-size: 3.5rem; margin-bottom: 1rem;">📚</div>
@@ -561,7 +502,7 @@ if not st.session_state.messages:
 <div style="text-align:center; padding: 2rem 1rem; color: #4a5568;">
     <div style="font-size: 3rem; margin-bottom: 0.75rem;">💬</div>
     <div style="font-size: 1.1rem; font-weight: 600; color: #718096; margin-bottom: 0.5rem;">
-        {vs.total_chunks:,} chunks ready · Ask a question below
+        {st.session_state.vector_chunks:,} chunks ready · Ask a question below
     </div>
     <div style="font-size: 0.85rem; color: #4a5568;">
         Every answer will cite its source document and page number.
@@ -575,6 +516,10 @@ for msg in st.session_state.messages:
     content = msg["content"]
     sources = msg.get("sources", [])
     tokens = msg.get("tokens", 0)
+    latency = msg.get("latency_ms", 0)
+    rewritten_query = msg.get("rewritten_query", "")
+    used_hybrid = msg.get("used_hybrid", False)
+    used_reranking = msg.get("used_reranking", False)
 
     is_unknown = "cannot find this information" in content.lower()
 
@@ -595,8 +540,17 @@ for msg in st.session_state.messages:
         stat_parts = []
         if tokens:
             stat_parts.append(f"🪙 {tokens} tokens")
+        if latency:
+            stat_parts.append(f"⏱️ {latency} ms")
+        if used_hybrid:
+            stat_parts.append("🔌 Hybrid Search")
+        if used_reranking:
+            stat_parts.append("🎯 Reranked")
+        if rewritten_query and rewritten_query.lower() != content.lower():
+            stat_parts.append(f"✍️ Rewritten: {rewritten_query[:40]}...")
         if sources:
             stat_parts.append(f"📎 {len(sources)} source(s)")
+
         if stat_parts:
             pills = "".join(f'<span class="stat-pill">{p}</span>' for p in stat_parts)
             st.markdown(f'<div class="stat-row">{pills}</div>', unsafe_allow_html=True)
@@ -616,10 +570,9 @@ for msg in st.session_state.messages:
 </div>
                     """, unsafe_allow_html=True)
 
-
 # ── Chat Input ────────────────────────────────────────────────────────────────
 
-if vs.total_chunks == 0:
+if st.session_state.vector_chunks <= 0:
     st.chat_input("Upload a document first…", disabled=True, key="chat_input_disabled")
 else:
     prompt = st.chat_input(
@@ -631,41 +584,41 @@ else:
         # Append user message
         st.session_state.messages.append({"role": "user", "content": prompt})
 
-        # Build conversation history for multi-turn context
-        history: List[ChatMessage] = []
-        for m in st.session_state.messages[:-1]:  # exclude the just-added message
-            if m["role"] in ("user", "assistant"):
-                history.append(ChatMessage(role=m["role"], content=m["content"]))
-
-        # Call RAG engine
+        # Call RAG engine API
         with st.spinner("🔍 Searching documents and generating answer…"):
             try:
-                rag: RAGEngine = st.session_state.rag_engine
-                response = asyncio.run(
-                    rag.query(question=prompt, conversation_history=history)
-                )
+                payload = {
+                    "question": prompt,
+                    "conversation_id": st.session_state.conversation_id,
+                }
+                query_resp = api_request("POST", "/query", json=payload)
 
-                answer = response.answer
-                tokens = response.tokens_used
-                sources_raw = [
-                    {"content": s.content, "metadata": s.metadata, "distance": s.distance}
-                    for s in response.sources
-                ]
+                if query_resp.status_code == 200:
+                    data = query_resp.json()
+                    answer = data["answer"]
+                    tokens = data["tokens_used"]
+                    latency = data["latency_ms"]
+                    rewritten_query = data.get("rewritten_query", "")
+                    used_hybrid = data.get("used_hybrid", False)
+                    used_reranking = data.get("used_reranking", False)
+                    sources_raw = data.get("sources", [])
 
-                st.session_state.messages.append({
-                    "role": "assistant",
-                    "content": answer,
-                    "sources": sources_raw,
-                    "tokens": tokens,
-                })
-                st.session_state.total_tokens += tokens
-                st.session_state.query_count += 1
-
-            except ValueError as exc:
-                st.error(f"❌ Invalid input: {exc}")
-            except VectorStoreError as exc:
-                st.error(f"❌ Search failed: {exc}")
+                    st.session_state.messages.append({
+                        "role": "assistant",
+                        "content": answer,
+                        "sources": sources_raw,
+                        "tokens": tokens,
+                        "latency_ms": latency,
+                        "rewritten_query": rewritten_query,
+                        "used_hybrid": used_hybrid,
+                        "used_reranking": used_reranking,
+                    })
+                    st.session_state.total_tokens += tokens
+                    st.session_state.query_count += 1
+                else:
+                    detail = query_resp.json().get("detail", "Failed to query server")
+                    st.error(f"❌ Query failed: {detail}")
             except Exception as exc:
-                st.error(f"❌ Generation failed: {exc}")
+                st.error(f"❌ Query failed: {exc}")
 
         st.rerun()

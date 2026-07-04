@@ -468,7 +468,7 @@ async def health_check(
 
     return HealthResponse(
         status="healthy",
-        version="3.0.0",
+        version="4.0.0",
         app_name=settings.APP_NAME,
         vector_store_chunks=chunk_count,
     )
