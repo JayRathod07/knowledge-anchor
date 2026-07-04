@@ -381,6 +381,7 @@ class HybridRetriever:
         use_reranking: bool = False,
         use_query_rewriting: bool = False,
         reranker_model: str = CrossEncoderReranker._DEFAULT_MODEL,
+        llm_base_url: str = "",
     ) -> None:
         self._vector_store = vector_store
         self._top_k = top_k
@@ -394,7 +395,10 @@ class HybridRetriever:
         self._reranker = CrossEncoderReranker(reranker_model) if use_reranking else None
         self._query_rewriter: Optional[QueryRewriter] = None
         if use_query_rewriting and openai_api_key:
-            client = AsyncOpenAI(api_key=openai_api_key)
+            client_kwargs = {"api_key": openai_api_key}
+            if llm_base_url:
+                client_kwargs["base_url"] = llm_base_url
+            client = AsyncOpenAI(**client_kwargs)
             self._query_rewriter = QueryRewriter(client, llm_model)
 
         logger.info(

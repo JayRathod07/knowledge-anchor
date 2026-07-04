@@ -114,11 +114,16 @@ STRICT RULES — follow all of them without exception:
         top_k: int = 5,
         retriever: Optional["HybridRetriever"] = None,
         conversation_store: Optional["ConversationStore"] = None,
+        llm_base_url: str = "",
     ) -> None:
         self._vector_store = vector_store
         self._llm_model = llm_model
         self._top_k = top_k
-        self._client = AsyncOpenAI(api_key=openai_api_key)
+        # Pass base_url only if explicitly set — allows Groq, OpenRouter, etc.
+        client_kwargs = {"api_key": openai_api_key}
+        if llm_base_url:
+            client_kwargs["base_url"] = llm_base_url
+        self._client = AsyncOpenAI(**client_kwargs)
         self._retriever = retriever
         self._conversation_store = conversation_store
         logger.info(

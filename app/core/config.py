@@ -19,6 +19,10 @@ Phase 3 additions:
   - BM25_TOP_K           : keyword retrieval candidate count
   - RERANK_TOP_K         : final top-k after re-ranking
   - RERANKER_MODEL       : cross-encoder model name
+
+Phase 4 additions:
+  - LLM_BASE_URL : custom base URL for OpenAI-compatible APIs (Groq, OpenRouter, etc.)
+                   Leave empty to use the default OpenAI endpoint.
 """
 
 import logging
@@ -42,10 +46,20 @@ class Settings(BaseSettings):
     APP_NAME: str = "KnowledgeAnchor"
     DEBUG: bool = False
 
-    # ── OpenAI ─────────────────────────────────────────────────────────────
-    # Empty default allows the app to be imported in tests without a .env file.
-    # The key is validated at request time by the VectorStore / RAGEngine.
+    # ── LLM Provider ───────────────────────────────────────────────────────────
+    # Set OPENAI_API_KEY to your provider key (OpenAI, Groq, OpenRouter, etc.)
+    # Empty default allows tests to run without a real key.
     OPENAI_API_KEY: str = ""
+
+    # Optional: custom base URL for OpenAI-compatible providers.
+    # Examples:
+    #   Groq       → https://api.groq.com/openai/v1
+    #   OpenRouter → https://openrouter.ai/api/v1
+    # Leave empty ("") to use the official OpenAI endpoint.
+    LLM_BASE_URL: str = ""
+
+    # Embedding model name OR "local" to use ChromaDB's built-in offline embeddings.
+    # "local" uses all-MiniLM-L6-v2 via ONNX — no API key or internet required.
     EMBEDDING_MODEL: str = "text-embedding-3-small"
     LLM_MODEL: str = "gpt-4o-mini"
 

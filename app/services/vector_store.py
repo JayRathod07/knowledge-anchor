@@ -20,7 +20,10 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 import chromadb
-from chromadb.utils.embedding_functions import OpenAIEmbeddingFunction
+from chromadb.utils.embedding_functions import (
+    DefaultEmbeddingFunction,
+    OpenAIEmbeddingFunction,
+)
 
 from .chunker import TextChunk
 
@@ -61,17 +64,24 @@ class VectorStore:
         self,
         db_path: str,
         collection_name: str,
-        openai_api_key: str,
+        openai_api_key: str = "",
         embedding_model: str = "text-embedding-3-small",
     ) -> None:
         self._collection_name = collection_name
 
-        # ── Embedding function ──────────────────────────────────────────────
-        self._embedding_fn = OpenAIEmbeddingFunction(
-            api_key=openai_api_key,
-            model_name=embedding_model,
-        )
-        logger.info("VectorStore: Using embedding model '%s'", embedding_model)
+        # ── Embedding function ────────────────────────────────────────────────────
+        # When embedding_model == "local", use ChromaDB's built-in ONNX model
+        # (all-MiniLM-L6-v2) which runs entirely offline on the CPU.
+        # This is the recommended setting for the free/local setup.
+        if embedding_model.strip().lower() == "local":
+            self._embedding_fn = DefaultEmbeddingFunction()
+            logger.info("VectorStore: Using local ONNX embeddings (all-MiniLM-L6-v2) — no API key needed")
+        else:
+            self._embedding_fn = OpenAIEmbeddingFunction(
+                api_key=openai_api_key,
+                model_name=embedding_model,
+            )
+            logger.info("VectorStore: Using OpenAI embedding model '%s'", embedding_model)
 
         # ── ChromaDB client (persistent local storage) ──────────────────────
         self._client = chromadb.PersistentClient(path=db_path)
