@@ -82,7 +82,7 @@ def _ingest_document(
     vector_store: VectorStore,
 ) -> None:
     """
-    Background task: parse → chunk → embed → store.
+    Background task: parse -> chunk -> embed -> store.
 
     Runs after the HTTP response has been sent (202 Accepted).
     Any exception here is logged but does not affect the HTTP response.
@@ -109,7 +109,7 @@ def _ingest_document(
         # Store
         n = vector_store.add_chunks(text_chunks)
         logger.info(
-            "Background ingest complete: '%s' → %d chunks indexed", original_filename, n
+            "Background ingest complete: '%s' -> %d chunks indexed", original_filename, n
         )
 
     except Exception as exc:

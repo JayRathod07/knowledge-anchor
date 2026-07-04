@@ -53,8 +53,8 @@ class Settings(BaseSettings):
 
     # Optional: custom base URL for OpenAI-compatible providers.
     # Examples:
-    #   Groq       → https://api.groq.com/openai/v1
-    #   OpenRouter → https://openrouter.ai/api/v1
+    #   Groq       -> https://api.groq.com/openai/v1
+    #   OpenRouter -> https://openrouter.ai/api/v1
     # Leave empty ("") to use the official OpenAI endpoint.
     LLM_BASE_URL: str = ""
 
