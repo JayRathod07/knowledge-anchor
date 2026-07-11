@@ -10,7 +10,7 @@ What is logged:
   • Errors are logged at WARNING level with the exception message
 
 Storage:
-  • Structured JSON Lines format → data/query_logs.jsonl
+  • Structured JSON Lines format -> data/query_logs.jsonl
   • Append-only — safe for multiple concurrent writers (line-level atomicity)
   • Rotates daily using Python's TimedRotatingFileHandler
 

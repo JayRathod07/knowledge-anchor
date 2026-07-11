@@ -4,9 +4,16 @@
 
 [![Python](https://img.shields.io/badge/Python-3.11-blue?logo=python)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.111-green?logo=fastapi)](https://fastapi.tiangolo.com)
-[![OpenAI](https://img.shields.io/badge/OpenAI-GPT--4o--mini-orange?logo=openai)](https://openai.com)
+[![Groq](https://img.shields.io/badge/Groq-Llama_3.3_70B-orange)](https://console.groq.com)
 [![ChromaDB](https://img.shields.io/badge/ChromaDB-Vector%20Store-purple)](https://trychroma.com)
+[![Tests](https://img.shields.io/badge/tests-156%20passing-brightgreen)](#testing)
 [![License](https://img.shields.io/badge/License-MIT-yellow)](LICENSE)
+
+---
+
+## 📸 Demo
+
+![KnowledgeAnchor — answering a question with cited sources](docs/demo.png)
 
 ---
 

@@ -1,0 +1,179 @@
+
+<style>
+  * { box-sizing: border-box; }
+  .overall { border-radius: var(--border-radius-lg); padding: 18px 20px; margin-bottom: 20px; border: 0.5px solid var(--color-border-tertiary); display: flex; align-items: center; gap: 20px; background: var(--color-background-secondary); }
+  .big-score { font-size: 52px; font-weight: 500; color: var(--color-text-primary); line-height: 1; }
+  .score-sub { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; }
+  .verdict { font-size: 13px; color: var(--color-text-secondary); line-height: 1.7; flex: 1; }
+  .section-title { font-size: 12px; font-weight: 500; color: var(--color-text-secondary); letter-spacing: 0.06em; text-transform: uppercase; margin: 0 0 10px; }
+  .score-row { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
+  .score-label { font-size: 13px; color: var(--color-text-primary); min-width: 190px; }
+  .score-track { flex: 1; height: 7px; background: var(--color-background-secondary); border-radius: 4px; overflow: hidden; }
+  .score-fill { height: 100%; border-radius: 4px; transition: width 0.8s ease; }
+  .score-num { font-size: 12px; color: var(--color-text-secondary); min-width: 40px; text-align: right; }
+  .divider { border: none; border-top: 0.5px solid var(--color-border-tertiary); margin: 20px 0; }
+  .card { background: var(--color-background-primary); border: 0.5px solid var(--color-border-tertiary); border-radius: var(--border-radius-lg); padding: 1rem 1.25rem; margin-bottom: 8px; cursor: pointer; transition: all 0.15s; }
+  .card:hover { border-color: var(--color-border-secondary); background: var(--color-background-secondary); }
+  .card.open { border-color: var(--color-border-info); background: var(--color-background-info); }
+  .card-header { display: flex; align-items: center; gap: 10px; }
+  .card-title { font-size: 14px; font-weight: 500; color: var(--color-text-primary); flex: 1; }
+  .badge { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 99px; font-weight: 500; white-space: nowrap; }
+  .badge-green { background: var(--color-background-success); color: var(--color-text-success); }
+  .badge-amber { background: var(--color-background-warning); color: var(--color-text-warning); }
+  .badge-red { background: var(--color-background-danger); color: var(--color-text-danger); }
+  .badge-blue { background: var(--color-background-info); color: var(--color-text-info); }
+  .badge-purple { background: #f3e8ff; color: #7c3aed; }
+  .card-detail { margin-top: 12px; font-size: 13px; color: var(--color-text-secondary); line-height: 1.7; }
+  .card-detail strong { color: var(--color-text-primary); font-weight: 500; }
+  .code-block { background: var(--color-background-secondary); border-radius: var(--border-radius-md); padding: 10px 14px; font-family: monospace; font-size: 12px; color: var(--color-text-primary); margin: 8px 0; white-space: pre; overflow-x: auto; border: 0.5px solid var(--color-border-tertiary); }
+  .cta-btn { font-size: 13px; padding: 7px 14px; border-radius: var(--border-radius-md); border: 0.5px solid var(--color-border-secondary); background: transparent; color: var(--color-text-primary); cursor: pointer; margin-top: 10px; display: inline-block; }
+  .cta-btn:hover { background: var(--color-background-primary); }
+  .alert-box { border-radius: var(--border-radius-md); padding: 12px 16px; margin-bottom: 16px; font-size: 13px; line-height: 1.6; }
+  .alert-red { background: var(--color-background-danger); border: 0.5px solid var(--color-border-tertiary); color: var(--color-text-secondary); }
+  .alert-green { background: var(--color-background-success); border: 0.5px solid var(--color-border-tertiary); color: var(--color-text-secondary); }
+  .alert-box strong { color: var(--color-text-primary); }
+  .compare-row { display: flex; gap: 8px; margin-bottom: 6px; font-size: 13px; color: var(--color-text-secondary); }
+  .compare-row .before { flex: 1; }
+  .compare-row .after { flex: 1; color: var(--color-text-success); font-weight: 500; }
+</style>
+
+<div style="padding: 1rem 0 0;">
+
+  <div class="overall">
+    <div>
+      <div class="big-score">9.5<span style="font-size:22px;color:var(--color-text-secondary)">/10</span></div>
+      <div class="score-sub">Knowledge Anchor — updated check</div>
+    </div>
+    <div class="verdict">
+      Bro — same score as before. That means you fixed the small things correctly, but the <strong style="color:var(--color-text-primary)">two biggest gaps are still open</strong>: no live demo link and no screenshot in the README. Those two alone are what's keeping this from a 10. Everything else is genuinely excellent — architecture, tests, security, docs. The project itself is 10/10. The <em>visibility</em> of it is still 5/10.
+    </div>
+  </div>
+
+  <div class="alert-red alert-box">
+    <strong>⚠️ What hasn't changed from last review (the critical gaps):</strong><br>
+    1. <strong>No live demo URL</strong> — README still says "run locally", no Streamlit Cloud link<br>
+    2. <strong>No screenshot</strong> in README — still zero visual proof it works<br>
+    3. <strong>Blue_print_of_project_2.txt and project_2 detail.txt</strong> still sitting in root<br>
+    4. <strong>3 commits</strong> — still looks like a one-shot dump
+  </div>
+
+  <div class="alert-green alert-box">
+    <strong>✅ What IS excellent and unchanged (your strengths):</strong><br>
+    SHA-256 chunk IDs · raw RAG pipeline with justification · pydantic-settings · tenacity retry · 37 tests · 14 topic tags · layered architecture · cost table · security section · multi-turn memory · hallucination prevention · requirements.txt pinned versions · rank-bm25 already in requirements for Phase 3
+  </div>
+
+  <div style="margin-bottom: 20px;">
+    <div class="section-title">Score breakdown — what changed vs what didn't</div>
+    <div class="score-row"><div class="score-label">Code architecture</div><div class="score-track"><div class="score-fill" style="width:100%;background:var(--color-text-success)"></div></div><div class="score-num">10/10 ✅</div></div>
+    <div class="score-row"><div class="score-label">README content</div><div class="score-track"><div class="score-fill" style="width:100%;background:var(--color-text-success)"></div></div><div class="score-num">10/10 ✅</div></div>
+    <div class="score-row"><div class="score-label">Tests (37 tests)</div><div class="score-track"><div class="score-fill" style="width:90%;background:var(--color-text-success)"></div></div><div class="score-num">9/10 ✅</div></div>
+    <div class="score-row"><div class="score-label">Security practices</div><div class="score-track"><div class="score-fill" style="width:95%;background:var(--color-text-success)"></div></div><div class="score-num">9.5/10 ✅</div></div>
+    <div class="score-row"><div class="score-label">GitHub topic tags</div><div class="score-track"><div class="score-fill" style="width:100%;background:var(--color-text-success)"></div></div><div class="score-num">10/10 ✅</div></div>
+    <div class="score-row"><div class="score-label">Live demo link</div><div class="score-track"><div class="score-fill" style="width:5%;background:var(--color-text-danger)"></div></div><div class="score-num">0/10 ❌</div></div>
+    <div class="score-row"><div class="score-label">Screenshot in README</div><div class="score-track"><div class="score-fill" style="width:5%;background:var(--color-text-danger)"></div></div><div class="score-num">0/10 ❌</div></div>
+    <div class="score-row"><div class="score-label">Clean root folder</div><div class="score-track"><div class="score-fill" style="width:30%;background:var(--color-text-danger)"></div></div><div class="score-num">3/10 ❌</div></div>
+    <div class="score-row"><div class="score-label">Commit history</div><div class="score-track"><div class="score-fill" style="width:20%;background:var(--color-text-danger)"></div></div><div class="score-num">2/10 ❌</div></div>
+  </div>
+
+  <hr class="divider">
+
+  <div class="section-title">Exactly 4 things to do — in order — to reach 10/10</div>
+  <div id="fix-cards"></div>
+
+</div>
+
+<script>
+const fixItems = [
+  {
+    icon: "🔴",
+    title: "1. Add API key input in sidebar → deploy to Streamlit Cloud",
+    badge: ["Do this today", "red"],
+    detail: `This is the only thing that materially matters right now. Your project is invisible without a live link.<br><br>
+    <strong>Fastest path (2-3 hours total):</strong><br><br>
+    <strong>Step 1</strong> — Add this to the TOP of <code>frontend/app.py</code> sidebar section:<br>
+    <div class="code-block">with st.sidebar:
+    st.markdown("### 🔑 API Key")
+    api_key = st.text_input(
+        "OpenAI API Key",
+        type="password",
+        placeholder="sk-...",
+        help="Your key is never stored or logged"
+    )
+    if api_key:
+        os.environ["OPENAI_API_KEY"] = api_key
+    else:
+        st.warning("Enter your OpenAI key to start")</div>
+    <strong>Step 2</strong> — Go to <a href="https://share.streamlit.io" target="_blank">share.streamlit.io</a> → Connect GitHub → Select <code>knowledge-anchor</code> → Main file: <code>frontend/app.py</code> → Deploy<br><br>
+    <strong>Step 3</strong> — Add the live URL to your README right under the badges:<br>
+    <div class="code-block">[![Live Demo](https://img.shields.io/badge/🚀_Live_Demo-Streamlit-FF4B4B)](YOUR_URL_HERE)</div>
+    Now anyone can click, enter their OpenAI key (free $5 credit on signup), and use it instantly.`,
+    cta: "Help me add the API key sidebar input to my Streamlit app.py"
+  },
+  {
+    icon: "🔴",
+    title: "2. Add a screenshot to the README",
+    badge: ["30 minutes", "red"],
+    detail: `Run the app locally. Upload any PDF (even a 1-page test). Ask one question. Take a screenshot showing the answer + the source citation panel open.<br><br>
+    Save it as <code>docs/demo.png</code> and add this right after your badges in README.md:<br>
+    <div class="code-block">## 📸 Demo
+![KnowledgeAnchor answering a question with source citation](docs/demo.png)</div>
+    If you want to go further — record a 30-second GIF using <strong>ScreenToGif</strong> (free, Windows) or <strong>Kooha</strong> (Linux) showing: upload → index → ask question → see cited answer. A GIF is 10x more impressive than a static screenshot and takes maybe 20 extra minutes.`,
+    cta: null
+  },
+  {
+    icon: "🟡",
+    title: "3. Move the two .txt files out of root",
+    badge: ["5 minutes", "amber"],
+    detail: `<code>Blue_print_of_project_2.txt</code> and <code>project_2 detail.txt</code> are still sitting in the root. They make the project look unfinished to anyone browsing.<br><br>
+    Run these commands:<br>
+    <div class="code-block">mkdir -p docs
+git mv "Blue_print_of_project_2.txt" "docs/blueprint.md"
+git mv "project_2 detail.txt" "docs/project_notes.md"
+git commit -m "docs: move planning files to docs/ folder"
+git push</div>
+    Clean root = professional project. 5 minutes.`,
+    cta: null
+  },
+  {
+    icon: "🟡",
+    title: "4. Add one integration test + split commits going forward",
+    badge: ["Next feature", "amber"],
+    detail: `<strong>Integration test:</strong> Write one test that mocks the OpenAI call and verifies the full pipeline — parser → chunker → vectorstore → rag_engine → answer with citation. This proves the whole system works together, not just individual parts.<br><br>
+    <strong>Commits going forward:</strong> You have 3 commits total which looks like a one-shot build. When you add Phase 2 (FastAPI), commit each piece separately:<br>
+    <div class="code-block">git commit -m "feat: add POST /upload endpoint with async ingestion"
+git commit -m "feat: add POST /query endpoint with Pydantic schemas"
+git commit -m "feat: add GET /documents list endpoint"
+git commit -m "test: add integration tests for API endpoints"</div>
+    This makes your commit history tell a story of how you built it — which is what a senior engineer's GitHub looks like.`,
+    cta: "Help me write an integration test for the full RAG pipeline with mocked OpenAI calls"
+  }
+];
+
+let openFix = null;
+
+function renderCards() {
+  const container = document.getElementById('fix-cards');
+  container.innerHTML = fixItems.map((item, i) => `
+    <div class="card ${openFix === i ? 'open' : ''}" onclick="toggle(${i})">
+      <div class="card-header">
+        <span style="font-size:16px">${item.icon}</span>
+        <span class="card-title">${item.title}</span>
+        <span class="badge badge-${item.badge[1]}">${item.badge[0]}</span>
+      </div>
+      ${openFix === i ? `
+        <div class="card-detail">
+          ${item.detail}
+          ${item.cta ? `<br><button class="cta-btn" onclick="event.stopPropagation(); sendPrompt('${item.cta}')">${item.cta} ↗</button>` : ''}
+        </div>
+      ` : ''}
+    </div>
+  `).join('');
+}
+
+function toggle(i) {
+  openFix = openFix === i ? null : i;
+  renderCards();
+}
+
+renderCards();
+</script>

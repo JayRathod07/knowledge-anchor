@@ -20,6 +20,9 @@ from app.utils.helpers import format_source_citation, truncate
 API_BASE_URL = os.environ.get("API_BASE_URL", "http://localhost:8000").rstrip("/")
 API_KEY      = os.environ.get("API_KEY", "")
 
+# Groq key: read from env first; sidebar input overrides (needed for Streamlit Cloud)
+_GROQ_KEY_FROM_ENV = os.environ.get("OPENAI_API_KEY", "")
+
 st.set_page_config(
     page_title="KnowledgeAnchor",
     page_icon="⚓",
@@ -682,6 +685,25 @@ boot()
 with st.sidebar:
     # Brand
     st.markdown(f"""
+    # ── Groq API Key Input (needed on Streamlit Cloud) ──────────────
+    if not _GROQ_KEY_FROM_ENV:
+        st.markdown('<div class="sb-section" style="margin-top:0">Groq API Key</div>', unsafe_allow_html=True)
+        groq_key = st.text_input(
+            "Groq API Key",
+            type="password",
+            placeholder="gsk_...",
+            help="Get a free key at console.groq.com — never stored or logged",
+            label_visibility="collapsed",
+        )
+        if groq_key:
+            os.environ["OPENAI_API_KEY"] = groq_key
+            os.environ["LLM_BASE_URL"]   = "https://api.groq.com/openai/v1"
+            os.environ["LLM_MODEL"]      = "llama-3.3-70b-versatile"
+        else:
+            st.warning("Enter your Groq key to start. [Get free key](https://console.groq.com)")
+
+    # ── Brand ─────────────────────────────────────────────────────────
+    st.markdown(f"""
     <div class="ka-brand">
         <div class="ka-brand-icon">⚓</div>
         <div>
@@ -696,7 +718,7 @@ with st.sidebar:
         st.markdown(f"""
         <div class="ka-status">
             <div class="ka-status-dot"></div>
-            Connected · Llama 3 70B
+            Connected &middot; Llama 3.3 70B &middot; Groq
         </div>
         """, unsafe_allow_html=True)
 
@@ -736,6 +758,9 @@ with st.sidebar:
         if st.button("⚡  Index Document", use_container_width=True, key="btn_idx"):
             with st.spinner("Indexing file..."):
                 try:
+                    # Reload settings so the new key takes effect before indexing
+                    from app.core.config import get_settings
+                    get_settings.cache_clear()
                     r = api("POST", "/upload", files={"file": (uploaded.name, uploaded.read())})
                     if r.status_code in (200, 202):
                         st.success(f"Indexed {uploaded.name}")
@@ -854,7 +879,7 @@ if not st.session_state.messages:
     with col2:
         sphere_path = Path(__file__).resolve().parent / "sphere.png"
         if sphere_path.exists():
-            st.image(str(sphere_path), use_container_width=True)
+            st.image(str(sphere_path), use_column_width=True)
         else:
             st.markdown("""
             <div style="background:#e4e4e7;border-radius:24px;height:340px;display:flex;align-items:center;justify-content:center;color:#71717a;font-size:3rem;">

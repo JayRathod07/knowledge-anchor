@@ -138,7 +138,7 @@ class ChunkingService:
                 )
 
         logger.info(
-            "ChunkingService: %d document(s) → %d TextChunk(s)",
+            "ChunkingService: %d document(s) -> %d TextChunk(s)",
             len(documents),
             len(result),
         )

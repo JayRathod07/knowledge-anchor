@@ -132,7 +132,7 @@ class QueryRewriter:
             rewritten = response.choices[0].message.content or question
             rewritten = rewritten.strip()
             logger.info(
-                "QueryRewriter: '%s' → '%s'",
+                "QueryRewriter: '%s' -> '%s'",
                 question[:60],
                 rewritten[:60],
             )
@@ -209,7 +209,7 @@ class BM25Retriever:
             )
 
         logger.debug(
-            "BM25Retriever: query='%s' → %d results", query[:60], len(results)
+            "BM25Retriever: query='%s' -> %d results", query[:60], len(results)
         )
         return results
 
@@ -438,7 +438,7 @@ class HybridRetriever:
             bm25_results = self._bm25.search(rewritten_query, top_k=self._bm25_top_k)
             merged = reciprocal_rank_fusion([bm25_results, vector_results])
             logger.info(
-                "HybridRetriever: BM25=%d, vector=%d → merged=%d (RRF)",
+                "HybridRetriever: BM25=%d, vector=%d -> merged=%d (RRF)",
                 len(bm25_results), len(vector_results), len(merged),
             )
         else:
